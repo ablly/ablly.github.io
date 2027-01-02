@@ -1535,12 +1535,12 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
 // Portfolio interaction counters. Load after the app's event handlers.
 ;(() => {
   'use strict'
-  const measurement = ''
+  const measurement = 'G-0CM9ENKFC6'
   const collector = 'https://qihang-orbit-events.active-crane-0217.chatgpt.site'.replace(/\/$/, '')
   const origin = 'https://ablly.github.io'
   if (location.origin !== origin || !/^\/(?:zh\/)?(?:index\.html)?$/.test(location.pathname)) return
-  if (navigator.globalPrivacyControl || [navigator.doNotTrack, window.doNotTrack, navigator.msDoNotTrack]
-      .some(v => /^(1|yes)$/i.test(String(v)))) return
+  const protectedBrowser = navigator.globalPrivacyControl || [navigator.doNotTrack, window.doNotTrack, navigator.msDoNotTrack]
+      .some(v => /^(1|yes)$/i.test(String(v)))
   const hasGA = /^G-[A-Z0-9]{6,20}$/.test(measurement)
   let endpoint = ''
   try {
@@ -1579,8 +1579,19 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
     page_location: origin + (lang === 'zh' ? '/zh/' : '/'),
     page_referrer: ''
   })
-  let gtag = null
-  if (hasGA) {
+  const storageKey = 'qz.analytics.v1'
+  const validMode = value => ['ga','anonymous','off'].includes(value) ? value : null
+  let mode = null
+  try { mode = validMode(localStorage.getItem(storageKey)) } catch {}
+  if (protectedBrowser) mode = 'off'
+  let gtag = null, viewed = false
+  function connectGA() {
+    if (!hasGA || mode !== 'ga' || protectedBrowser) return
+    window['ga-disable-' + measurement] = false
+    if (gtag) {
+      gtag('consent','update',{analytics_storage:'granted'})
+      return
+    }
     try {
       window.dataLayer = window.dataLayer || []
       gtag = function () { window.dataLayer.push(arguments) }
@@ -1588,10 +1599,11 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
         ad_storage: 'denied', ad_personalization: 'denied',
         ad_user_data: 'denied', analytics_storage: 'denied'
       })
+      gtag('consent','update',{analytics_storage:'granted'})
       gtag('js', new Date())
       gtag('set', 'ads_data_redaction', true)
       gtag('config', measurement, {
-        ...page(previousLanguage), send_page_view: false,
+        ...page(language()), send_page_view: false, cookie_domain: location.hostname,
         allow_google_signals: false, allow_ad_personalization_signals: false
       })
       const script = document.createElement('script')
@@ -1601,9 +1613,10 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
       document.head.appendChild(script)
     } catch { gtag = null }
   }
-  function record(event) {
+  function record(event, googleOnly = false) {
+    if (mode === 'off' || protectedBrowser) return
     const lang = language()
-    if (endpoint) {
+    if (!googleOnly && endpoint) {
       try {
         fetch(endpoint, {
           method: 'POST', credentials: 'omit', keepalive: true, redirect: 'error',
@@ -1612,7 +1625,11 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
         }).catch(() => {})
       } catch {}
     }
-    if (gtag) {
+    if (gtag && mode === 'ga') {
+      if (event === 'page_view') {
+        if (viewed) return
+        viewed = true
+      }
       try {
         gtag('event', event, {
           ...page(lang), send_to: measurement, portfolio_lang: lang,
@@ -1628,6 +1645,7 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
   function switched() {
     if (previousLanguage === language()) return
     previousLanguage = language()
+    showPreferences()
     record('language_switch')
   }
   function outbound(el, id) {
@@ -1687,6 +1705,101 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
     if (e.target.matches('.example input')) record('interact_predictive')
     if (e.target.matches('.film input')) record('interact_film')
   })
+  // Choices apply to future actions only. A new grant measures the current page once.
+  function choose(value, save = false) {
+    if (protectedBrowser) return
+    const prior = mode
+    mode = validMode(value)
+    if (save) {
+      try { localStorage.setItem(storageKey, mode) } catch {}
+    }
+    if (hasGA && prior !== mode) {
+      if (mode === 'ga') {
+        connectGA()
+        record('page_view', true)
+      } else if (prior === 'ga') {
+        window['ga-disable-' + measurement] = true
+        if (gtag) gtag('consent','update',{analytics_storage:'denied'})
+        try {
+          for (const cookie of ['_ga','_ga_'+measurement.slice(2)]) {
+            for (const domain of ['', '; Domain='+location.hostname])
+              document.cookie = cookie+'=; Max-Age=0; Path=/; Secure; SameSite=Lax'+domain
+          }
+        } catch {}
+      }
+    }
+    showPreferences()
+  }
+  window.addEventListener('storage', e => {
+    if (e.key === storageKey || e.key === null) choose(e.newValue)
+  })
+  const panel = document.createElement('section')
+  function showPreferences(edit = false) {
+    if (!document.body) return
+    const footer = document.querySelector('.app footer')
+    if (!footer) return
+    const t = (en,cn) => language() === 'zh' ? cn : en
+    const title = t('Privacy','隐私设置')
+    const trigger = footer.querySelector('.privacyLink') || document.createElement('button')
+    trigger.className = 'privacyLink'
+    trigger.textContent = title
+    trigger.setAttribute('aria-controls','privacyPanel')
+    if (!trigger.parentElement) footer.querySelector('span').append(trigger)
+    trigger.onclick = () => {
+      showPreferences(panel.hidden || panel.nextElementSibling !== footer)
+      if (!panel.hidden) panel.focus()
+    }
+    panel.id = 'privacyPanel'
+    panel.tabIndex = -1
+    panel.setAttribute('aria-label',title)
+    panel.hidden = !edit && (!!mode || !hasGA)
+    trigger.setAttribute('aria-expanded', String(!panel.hidden))
+    // In flow at the lower edge of the cover. Never cover timeline controls.
+    if (edit) footer.before(panel)
+    else document.querySelector('.app .hero').after(panel)
+    const button = (key,label) => '<button type="button" data-choice="'+key+'" aria-pressed="'+(mode===key)+'">'+label+'</button>'
+    const info = t('Aggregate counts help me improve this portfolio. They group views and clicks by language, source category and device type. Your choice is stored in this browser. Change it in Privacy at any time.','为改进主页，我按语言、来源类别和设备类型汇总浏览与点击次数。选择会保存在此浏览器，可随时在页脚的隐私设置中更改。')
+    const google = t('With permission, Google Analytics also receives these interactions and uses cookies to measure visits. Ad personalization is off.','允许后，Google Analytics 也会收到这些互动信息，并使用 Cookie 分析访问情况。广告个性化已关闭。')
+    panel.innerHTML = `<div class="frame">
+      <div class="privacyRow">
+      <div>${protectedBrowser?t('Tracking disabled by your browser.','已按浏览器偏好关闭统计。'):t('Anonymous counts by default.','默认仅匿名计数。')}${hasGA&&!protectedBrowser?t(' Allow Google Analytics cookies?','允许 Google Analytics 使用统计 Cookie 吗？'):''}
+      <button class="privacyMore" aria-expanded="false" aria-controls="privacyInfo">${t('Details','了解详情')}</button></div>
+      <div class="privacyActions">${protectedBrowser?'':button('off',t('Turn off','关闭全部'))+button('anonymous',t('Anonymous only','仅匿名统计'))+(hasGA?button('ga',t('Allow GA4','允许 GA4')):'')}
+      ${edit?'<button class="privacyClose" aria-label="'+t('Close','关闭设置')+'">×</button>':''}</div></div>
+      <p id="privacyInfo" hidden>${info} ${hasGA?google+' <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">'+t('How Google uses data','Google 如何使用数据')+' ↗</a>':''}</p>
+      </div>`
+    panel.onclick = e => {
+      const el = e.target.closest('button')
+      if (!el) return
+      if (el.matches('.privacyMore')) {
+        const info = panel.querySelector('#privacyInfo')
+        info.hidden = !info.hidden
+        el.setAttribute('aria-expanded',String(!info.hidden))
+        return
+      }
+      if (el.dataset.choice && e.isTrusted) choose(el.dataset.choice, true)
+      else if (el.matches('.privacyClose')) showPreferences()
+      if (edit) trigger.focus()
+    }
+  }
+  if (document.body) {
+    const css = document.createElement('style')
+    css.textContent = `
+      .privacyLink{display:block;font-size:.81rem;color:#a9afb9;padding:2px 0}
+      #privacyPanel{padding:15px 0;border-block:1px solid #ffffff18;background:#0b0d11;color:#ccd0d6;font:400 .85rem/1.6 DM,system-ui,sans-serif}
+      #privacyPanel .privacyRow,.privacyActions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+      .privacyActions{gap:6px}
+      .privacyActions button{border:1px solid #ffffff33;border-radius:30px;padding:7px 13px;color:var(--text)}
+      .privacyActions button:hover,.privacyActions [aria-pressed=true]{border-color:var(--accent)}
+      .privacyLink:hover,#privacyPanel a,.privacyMore:hover{color:var(--accent)}
+      .privacyMore{text-decoration:underline;text-underline-offset:3px}
+      #privacyInfo{margin-top:12px;max-width:76ch}
+      @media(max-width:520px){#privacyPanel{font-size:.8rem}.privacyActions button{padding:8px 9px}.privacyActions{justify-content:flex-start}}
+    `
+    document.head.appendChild(css)
+    showPreferences()
+  }
+  connectGA()
   record('page_view')
   visit(location.hash, 'deep')
 })()
