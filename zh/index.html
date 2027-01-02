@@ -1532,4 +1532,163 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
 }
 
 })()
+// Portfolio interaction counters. Load after the app's event handlers.
+;(() => {
+  'use strict'
+  const measurement = ''
+  const collector = 'https://qihang-orbit-events.active-crane-0217.chatgpt.site'.replace(/\/$/, '')
+  const origin = 'https://ablly.github.io'
+  if (location.origin !== origin || !/^\/(?:zh\/)?(?:index\.html)?$/.test(location.pathname)) return
+  if (navigator.globalPrivacyControl || [navigator.doNotTrack, window.doNotTrack, navigator.msDoNotTrack]
+      .some(v => /^(1|yes)$/i.test(String(v)))) return
+  const hasGA = /^G-[A-Z0-9]{6,20}$/.test(measurement)
+  let endpoint = ''
+  try {
+    if (collector.startsWith('https://') && new URL(collector).origin === collector)
+      endpoint = collector + '/collect'
+  } catch {}
+  if ((!endpoint && !hasGA) || window.__portfolioCounters) return
+  window.__portfolioCounters = true
+
+  const entries = new Set(['predictive','robotics','bench','optics','film','bloom','edu','outdoor','morphix','veo','light'])
+  const sources = new Set(['film','bloom','edu','outdoor','veo','light'])
+  function referringChannel() {
+    try {
+      const url = new URL(document.referrer)
+      if (url.origin === origin) return 'direct'
+      const host = url.hostname.toLowerCase().replace(/\.$/, '')
+      if (/(^|\.)(linkedin\.com|lnkd\.in)$/.test(host)) return 'linkedin'
+      if (/(^|\.)github\.(com|io)$/.test(host)) return 'github'
+      if (/(^|\.)(google\.(?:[a-z]{2,3}\.)?[a-z]{2,6}|bing\.com|duckduckgo\.com|baidu\.com|yahoo\.com|sogou\.com|ecosia\.org|yandex\.(com|ru))$/.test(host)) return 'search'
+      if (/(^|\.)(x\.com|t\.co|twitter\.com|facebook\.com|instagram\.com|weixin\.qq\.com|weibo\.com|xiaohongshu\.com|reddit\.com|youtube\.com|bilibili\.com|t\.me|zhihu\.com)$/.test(host)) return 'social'
+      return 'other'
+    } catch { return 'direct' }
+  }
+  function deviceClass() {
+    const ua = navigator.userAgent || ''
+    if (/iPad|Tablet|Kindle|Silk|Android(?!.*Mobi)/i.test(ua) ||
+        (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'tablet'
+    return navigator.userAgentData?.mobile || /Mobi|iPhone|iPod/i.test(ua) ? 'mobile' : 'desktop'
+  }
+  const ref = referringChannel()
+  const device = deviceClass()
+  const language = () => document.documentElement.lang.startsWith('zh') ? 'zh' : 'en'
+  let previousLanguage = language()
+  const page = lang => ({
+    page_title: 'Portfolio',
+    page_location: origin + (lang === 'zh' ? '/zh/' : '/'),
+    page_referrer: ''
+  })
+  let gtag = null
+  if (hasGA) {
+    try {
+      window.dataLayer = window.dataLayer || []
+      gtag = function () { window.dataLayer.push(arguments) }
+      gtag('consent', 'default', {
+        ad_storage: 'denied', ad_personalization: 'denied',
+        ad_user_data: 'denied', analytics_storage: 'denied'
+      })
+      gtag('js', new Date())
+      gtag('set', 'ads_data_redaction', true)
+      gtag('config', measurement, {
+        ...page(previousLanguage), send_page_view: false,
+        allow_google_signals: false, allow_ad_personalization_signals: false
+      })
+      const script = document.createElement('script')
+      script.async = true
+      script.referrerPolicy = 'no-referrer'
+      script.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurement
+      document.head.appendChild(script)
+    } catch { gtag = null }
+  }
+  function record(event) {
+    const lang = language()
+    if (endpoint) {
+      try {
+        fetch(endpoint, {
+          method: 'POST', credentials: 'omit', keepalive: true, redirect: 'error',
+          referrerPolicy: 'no-referrer', headers: {'Content-Type': 'text/plain'},
+          body: JSON.stringify({ event, lang, ref, device })
+        }).catch(() => {})
+      } catch {}
+    }
+    if (gtag) {
+      try {
+        gtag('event', event, {
+          ...page(lang), send_to: measurement, portfolio_lang: lang,
+          portfolio_ref: ref, portfolio_device: device
+        })
+      } catch {}
+    }
+  }
+  function visit(hash, action = 'open') {
+    const id = /^#entry-([a-z]+)$/.exec(hash || '')?.[1]
+    if (entries.has(id)) record(action + '_' + id)
+  }
+  function switched() {
+    if (previousLanguage === language()) return
+    previousLanguage = language()
+    record('language_switch')
+  }
+  function outbound(el, id) {
+    const host = el.hostname
+    if (!id) {
+      if (host === 'www.linkedin.com') record('social_linkedin')
+      if (host === 'github.com') record('social_github')
+      return
+    }
+    if (host === 'github.com' && sources.has(id)) record('source_' + id)
+    if (host === 'yonghengforever.netlify.app' && id === 'film') record('demo_film')
+    if (host === 'www.morphix-ai.com' && id === 'morphix')
+      record(/\/demo\/?$/.test(el.pathname) ? 'demo_morphix' : 'site_morphix')
+  }
+  function activated(e) {
+    if (!e.isTrusted) return
+    const el = e.target.closest('button,a')
+    if (!el) return
+    const id = el.closest('article')?.dataset.id
+    if (el.matches('a')) {
+      const href = el.getAttribute('href') || ''
+      if (href.startsWith('#entry-')) visit(href)
+      else if (href.startsWith('https://')) outbound(el, id)
+      return
+    }
+    if (e.type !== 'click' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    if (el.matches('.switch')) switched()
+    if (!entries.has(id)) return
+    // The app has already toggled aria-expanded. Don't count closing the details.
+    if (el.matches('.expand') && el.getAttribute('aria-expanded') === 'true') record('open_' + id)
+    if (el.matches('.copyLink')) record('share_' + id)
+    if (el.matches('.peek') && id === 'predictive') record('interact_predictive')
+  }
+  document.addEventListener('click', activated)
+  document.addEventListener('auxclick', e => { if (e.button === 1) activated(e) })
+  window.addEventListener('popstate', switched)
+  // Search Enter and timeline dragging invoke the app's router without a click.
+  document.addEventListener('keydown', e => {
+    if (!e.isTrusted || e.isComposing || e.repeat || e.key !== 'Enter' || !e.defaultPrevented ||
+        !e.target.matches('.finder input')) return
+    const match = document.getElementById(e.target.getAttribute('aria-activedescendant'))
+    if (match?.matches('#hits a')) visit(match.hash)
+  })
+  const dragged = new WeakSet()
+  document.addEventListener('pointerup', e => {
+    if (e.isTrusted && e.isPrimary && e.button === 0 && e.target.closest('.strip.scrubbing')) dragged.add(e)
+  }, true)
+  document.addEventListener('pointerup', e => {
+    if (dragged.has(e)) visit(location.hash)
+    else if (e.isTrusted && e.isPrimary && e.button === 0 &&
+             e.target.closest('.reel')?.hasPointerCapture(e.pointerId)) record('interact_film')
+  })
+  // Native change fires on commit. Do not sample each slider pixel.
+  document.addEventListener('change', e => {
+    if (!e.isTrusted) return
+    if (e.target.matches('.replay input')) record('interact_robotics')
+    if (e.target.matches('.example input')) record('interact_predictive')
+    if (e.target.matches('.film input')) record('interact_film')
+  })
+  record('page_view')
+  visit(location.hash, 'deep')
+})()
+
 </script></body></html>
