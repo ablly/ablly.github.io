@@ -1536,12 +1536,13 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
 ;(() => {
   'use strict'
   const measurement = 'G-0CM9ENKFC6'
+  const container = 'GTM-TXWH4MSM'
   const collector = 'https://qihang-orbit-events.active-crane-0217.chatgpt.site'.replace(/\/$/, '')
   const origin = 'https://ablly.github.io'
   if (location.origin !== origin || !/^\/(?:zh\/)?(?:index\.html)?$/.test(location.pathname)) return
   const protectedBrowser = navigator.globalPrivacyControl || [navigator.doNotTrack, window.doNotTrack, navigator.msDoNotTrack]
       .some(v => /^(1|yes)$/i.test(String(v)))
-  const hasGA = /^G-[A-Z0-9]{6,20}$/.test(measurement)
+  const hasGA = /^G-[A-Z0-9]{6,20}$/.test(measurement) && /^GTM-[A-Z0-9]{6,20}$/.test(container)
   let endpoint = ''
   try {
     if (collector.startsWith('https://') && new URL(collector).origin === collector)
@@ -1584,7 +1585,7 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
   let mode = null
   try { mode = validMode(localStorage.getItem(storageKey)) } catch {}
   if (protectedBrowser) mode = 'off'
-  let gtag = null, viewed = false
+  let gtag = null
   function connectGA() {
     if (!hasGA || mode !== 'ga' || protectedBrowser) return
     window['ga-disable-' + measurement] = false
@@ -1600,23 +1601,26 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
         ad_user_data: 'denied', analytics_storage: 'denied'
       })
       gtag('consent','update',{analytics_storage:'granted'})
-      gtag('js', new Date())
-      gtag('set', 'ads_data_redaction', true)
-      gtag('config', measurement, {
-        ...page(language()), send_page_view: false, cookie_domain: location.hostname,
-        allow_google_signals: false, allow_ad_personalization_signals: false
+      // This stream provisions its own Google tag. It sends the one initial
+      // page_view on 'js'. Never configure a second tag or send another view.
+      gtag('set', {
+        ...page(language()), cookie_domain: location.hostname,
+        ads_data_redaction: true, allow_google_signals: false,
+        allow_ad_personalization_signals: false, portfolio_lang: language(),
+        portfolio_ref: ref, portfolio_device: device
       })
+      gtag('js', new Date())
       const script = document.createElement('script')
       script.async = true
       script.referrerPolicy = 'no-referrer'
-      script.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurement
+      script.src = 'https://www.googletagmanager.com/gtm.js?id=' + container
       document.head.appendChild(script)
     } catch { gtag = null }
   }
-  function record(event, googleOnly = false) {
+  function record(event) {
     if (mode === 'off' || protectedBrowser) return
     const lang = language()
-    if (!googleOnly && endpoint) {
+    if (endpoint) {
       try {
         fetch(endpoint, {
           method: 'POST', credentials: 'omit', keepalive: true, redirect: 'error',
@@ -1625,11 +1629,7 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
         }).catch(() => {})
       } catch {}
     }
-    if (gtag && mode === 'ga') {
-      if (event === 'page_view') {
-        if (viewed) return
-        viewed = true
-      }
+    if (gtag && mode === 'ga' && event !== 'page_view') {
       try {
         gtag('event', event, {
           ...page(lang), send_to: measurement, portfolio_lang: lang,
@@ -1716,7 +1716,6 @@ if(location.hostname==='ablly.github.io'&&location.protocol==='https:'){
     if (hasGA && prior !== mode) {
       if (mode === 'ga') {
         connectGA()
-        record('page_view', true)
       } else if (prior === 'ga') {
         window['ga-disable-' + measurement] = true
         if (gtag) gtag('consent','update',{analytics_storage:'denied'})
